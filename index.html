@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>收付處模板比對台</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Office Template Diff</p>
+          <h1>收付處模板比對台</h1>
+        </div>
+        <div class="topbar-meta">
+          <span class="status-pill">Client-side analysis</span>
+          <span class="status-pill">GitHub Pages ready</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="panel intro-panel">
+          <div class="intro-copy">
+            <h2>把 sample 與已修改檔整理成可重複套用的模板欄位</h2>
+            <p>
+              上傳一組 Excel SOP 與 PowerPoint 架構圖，瀏覽器會直接解析檔案內容，整理出站點變數、差異位置與模板欄位候選，不需要把檔案送到伺服器。
+            </p>
+          </div>
+          <div class="rule-stack">
+            <article class="rule-block">
+              <h3>VLAN 規則</h3>
+              <p>模板只保留 VLAN 編號，例如 VLAN 4、VLAN 21、VLAN 31、VLAN 32。</p>
+            </article>
+            <article class="rule-block">
+              <h3>機房欄位</h3>
+              <p>機房名稱由站點資料直接提供，例如 <code>room_name</code>，不再由地點文字推測。</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel input-panel">
+          <div class="panel-head">
+            <div>
+              <p class="section-kicker">Upload</p>
+              <h2>輸入檔案</h2>
+            </div>
+            <button id="analyzeButton" type="button" class="primary-button">開始分析</button>
+          </div>
+
+          <div class="upload-grid">
+            <label class="file-field">
+              <span class="field-label">sample Excel SOP</span>
+              <input id="sampleXlsx" type="file" accept=".xlsx,.xls">
+              <span class="file-name" data-file-name-for="sampleXlsx">尚未選擇檔案</span>
+            </label>
+
+            <label class="file-field">
+              <span class="field-label">custom Excel SOP</span>
+              <input id="customXlsx" type="file" accept=".xlsx,.xls">
+              <span class="file-name" data-file-name-for="customXlsx">尚未選擇檔案</span>
+            </label>
+
+            <label class="file-field">
+              <span class="field-label">sample PowerPoint</span>
+              <input id="samplePptx" type="file" accept=".pptx">
+              <span class="file-name" data-file-name-for="samplePptx">尚未選擇檔案</span>
+            </label>
+
+            <label class="file-field">
+              <span class="field-label">custom PowerPoint</span>
+              <input id="customPptx" type="file" accept=".pptx">
+              <span class="file-name" data-file-name-for="customPptx">尚未選擇檔案</span>
+            </label>
+          </div>
+
+          <div class="hint-row">
+            <p id="statusText" class="status-text">請先上傳四份檔案。</p>
+            <div id="downloadActions" class="download-actions hidden">
+              <a id="downloadMarkdown" class="ghost-link" download="site-template-diff.md">下載 Markdown</a>
+              <a id="downloadJson" class="ghost-link" download="site-template-diff.json">下載 JSON</a>
+            </div>
+          </div>
+        </section>
+
+        <section id="resultsSection" class="results hidden">
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="section-kicker">Overview</p>
+                <h2>結果摘要</h2>
+              </div>
+            </div>
+            <div id="summaryGrid" class="metric-grid"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="section-kicker">Variables</p>
+                <h2>站點變數候選</h2>
+              </div>
+            </div>
+            <div id="candidatePanels" class="candidate-columns"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head panel-head-tabs">
+              <div>
+                <p class="section-kicker">Diff</p>
+                <h2>差異明細</h2>
+              </div>
+              <div class="tab-strip" role="tablist" aria-label="差異類型">
+                <button id="excelTab" class="tab active" type="button">Excel</button>
+                <button id="pptTab" class="tab" type="button">PowerPoint</button>
+              </div>
+            </div>
+            <div id="excelPanel" class="tab-panel active"></div>
+            <div id="presentationPanel" class="tab-panel"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="section-kicker">Structure</p>
+                <h2>簡報結構摘要</h2>
+              </div>
+            </div>
+            <div id="structurePanel" class="structure-grid"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
