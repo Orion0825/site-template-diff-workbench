@@ -84,6 +84,50 @@
         </section>
 
         <section id="resultsSection" class="results hidden">
+          <section class="panel editor-panel">
+            <div class="panel-head">
+              <div>
+                <p class="section-kicker">Editor</p>
+                <h2>模板編輯器</h2>
+              </div>
+            </div>
+            <div class="editor-intro">
+              <p>
+                這裡把「新竹模板」與「桃園成品」的差異整理成可編輯欄位。你可以直接修改欄位名稱與桃園值，讓這組差異變成未來可重複套用的模板資料。
+              </p>
+            </div>
+            <div class="editor-layout">
+              <div class="editor-table-wrap">
+                <table class="editor-table">
+                  <thead>
+                    <tr>
+                      <th>欄位名</th>
+                      <th>類型</th>
+                      <th>模板值（新竹）</th>
+                      <th>目前值（桃園）</th>
+                      <th>出現次數</th>
+                    </tr>
+                  </thead>
+                  <tbody id="editorTableBody"></tbody>
+                </table>
+              </div>
+              <aside class="editor-preview">
+                <section class="preview-card">
+                  <header>
+                    <h3>站點資料 JSON</h3>
+                  </header>
+                  <pre id="siteDataPreview" class="code-preview"></pre>
+                </section>
+                <section class="preview-card">
+                  <header>
+                    <h3>模板替換清單</h3>
+                  </header>
+                  <pre id="templateMappingPreview" class="code-preview"></pre>
+                </section>
+              </aside>
+            </div>
+          </section>
+
           <section class="panel">
             <div class="panel-head">
               <div>

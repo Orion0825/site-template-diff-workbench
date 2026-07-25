@@ -315,6 +315,126 @@ button {
   gap: 16px;
 }
 
+.editor-intro {
+  margin-bottom: 16px;
+}
+
+.editor-intro p {
+  margin: 0;
+  color: var(--ink-soft);
+  max-width: 80ch;
+}
+
+.editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.8fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.editor-table-wrap {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.editor-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.editor-table th,
+.editor-table td {
+  padding: 12px 10px;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+}
+
+.editor-table thead th {
+  border-top: none;
+  color: var(--ink-soft);
+  font-weight: 500;
+  background: var(--surface-muted);
+}
+
+.editor-table td code {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+}
+
+.table-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.cell-tag {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.count-stack {
+  display: grid;
+  gap: 6px;
+}
+
+.count-stack strong {
+  font-size: 1rem;
+}
+
+.count-stack span {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  word-break: break-word;
+}
+
+.editor-preview {
+  display: grid;
+  gap: 14px;
+}
+
+.preview-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.preview-card header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.code-preview {
+  margin: 0;
+  padding: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 180px;
+}
+
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -491,7 +611,8 @@ button {
   .upload-grid,
   .metric-grid,
   .candidate-columns,
-  .structure-summary {
+  .structure-summary,
+  .editor-layout {
     grid-template-columns: 1fr;
   }
 

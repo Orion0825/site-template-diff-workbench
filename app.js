@@ -12,8 +12,31 @@ const REGEX = {
   port: /\b(?:Gi|GigabitEthernet)\d+(?:\/\d+){1,3}\b/gi,
   vlan: /\bvlan\s+[\d, -]+\b/gi,
   roomName: /[\u4e00-\u9fffA-Za-z0-9]+機房/g,
-  siteText: /TSB[^_\s]*分行|台新證券[^_\s]*收付處|新竹收付處|桃園收付處/g,
+  siteText: /(?:TSB)?[\u4e00-\u9fffA-Za-z0-9]+分行台新證券[\u4e00-\u9fffA-Za-z0-9]+收付處|(?:TSB)?[\u4e00-\u9fffA-Za-z0-9]+分行|台新證券[\u4e00-\u9fffA-Za-z0-9]+收付處|[\u4e00-\u9fffA-Za-z0-9]+收付處/g,
 };
+
+const IP_VALUE_PATTERN = String.raw`(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?`;
+const FIELD_ORDER = [
+  "site_name",
+  "branch_name",
+  "securities_office_name",
+  "room_name",
+  "core_hostname",
+  "firewall_hostname",
+  "loopback_ip",
+  "primary_wan_ip",
+  "primary_wan_peer_ip",
+  "secondary_wan_ip",
+  "secondary_wan_peer_ip",
+  "vlan4_network",
+  "vlan21_network",
+  "vlan4_ip",
+  "vlan21_ip",
+  "core_vlan31_ip",
+  "core_vlan32_ip",
+  "firewall_vlan31_ip",
+  "firewall_vlan32_ip",
+];
 
 const FIXED_RULES = [
   {
@@ -37,6 +60,7 @@ const state = {
   activeTab: "excel",
   latestResult: null,
   downloadUrls: [],
+  editorEntries: [],
 };
 
 const analyzeButton = document.getElementById("analyzeButton");
@@ -47,6 +71,9 @@ const candidatePanels = document.getElementById("candidatePanels");
 const excelPanel = document.getElementById("excelPanel");
 const presentationPanel = document.getElementById("presentationPanel");
 const structurePanel = document.getElementById("structurePanel");
+const editorTableBody = document.getElementById("editorTableBody");
+const siteDataPreview = document.getElementById("siteDataPreview");
+const templateMappingPreview = document.getElementById("templateMappingPreview");
 const downloadActions = document.getElementById("downloadActions");
 const downloadMarkdown = document.getElementById("downloadMarkdown");
 const downloadJson = document.getElementById("downloadJson");
@@ -107,12 +134,59 @@ function renderRules() {
 }
 
 function renderResult(result) {
+  state.editorEntries = buildEditorEntries(result);
+  renderEditor();
   renderSummary(result);
   renderCandidates(result);
   renderDiffPanels(result);
   renderStructure(result);
-  renderDownloads(result);
+  renderDownloads();
   resultsSection.classList.remove("hidden");
+}
+
+function renderEditor() {
+  if (!state.editorEntries.length) {
+    editorTableBody.innerHTML = `
+      <tr>
+        <td colspan="5">
+          <p class="empty-state">目前沒有可以整理成模板欄位的差異。</p>
+        </td>
+      </tr>`;
+    renderEditorPreview();
+    return;
+  }
+
+  editorTableBody.innerHTML = state.editorEntries
+    .map(
+      (entry, index) => `
+        <tr>
+          <td>
+            <input class="table-input" type="text" value="${escapeAttribute(entry.fieldName)}" data-editor-index="${index}" data-editor-prop="fieldName">
+          </td>
+          <td>
+            <span class="cell-tag">${escapeHtml(entry.category)}</span>
+          </td>
+          <td>
+            <code>${escapeHtml(entry.templateValue)}</code>
+          </td>
+          <td>
+            <input class="table-input" type="text" value="${escapeAttribute(entry.currentValue)}" data-editor-index="${index}" data-editor-prop="currentValue">
+          </td>
+          <td>
+            <div class="count-stack">
+              <strong>${entry.count}</strong>
+              <span>${escapeHtml(entry.locations.slice(0, 2).join(" / "))}${entry.locations.length > 2 ? " ..." : ""}</span>
+            </div>
+          </td>
+        </tr>`
+    )
+    .join("");
+
+  editorTableBody.querySelectorAll(".table-input").forEach((input) => {
+    input.addEventListener("input", handleEditorInput);
+  });
+
+  renderEditorPreview();
 }
 
 function renderSummary(result) {
@@ -197,8 +271,8 @@ function renderStructure(result) {
 function renderDownloads(result) {
   cleanupDownloads();
 
-  const markdown = buildMarkdownReport(result);
-  const json = JSON.stringify(result, null, 2);
+  const markdown = buildMarkdownReport(state.latestResult, state.editorEntries);
+  const json = JSON.stringify(buildEditorExportPayload(), null, 2);
 
   const markdownUrl = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
   const jsonUrl = URL.createObjectURL(new Blob([json], { type: "application/json;charset=utf-8" }));
@@ -342,6 +416,434 @@ async function analyzeSiteTemplates(files) {
       candidateValues: summarizeCandidateValues(presentationDifferences),
     },
     warnings: [],
+  };
+}
+
+function buildEditorEntries(result) {
+  const rawEntries = [];
+
+  collectEntriesFromDifferences(result.excel.differences, rawEntries);
+  collectEntriesFromDifferences(result.presentation.differences, rawEntries);
+
+  const grouped = new Map();
+  rawEntries.forEach((entry) => {
+    const key = entry.fieldName;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.locations.push(entry.location);
+      mergeVariant(existing.variants, entry);
+      return;
+    }
+    const variants = [];
+    mergeVariant(variants, entry);
+    grouped.set(key, {
+      id: key,
+      fieldName: entry.fieldName,
+      category: entry.category,
+      count: 1,
+      locations: [entry.location],
+      variants,
+    });
+  });
+
+  const deduped = [...grouped.values()].map((entry) => {
+    entry.locations = [...new Set(entry.locations)];
+    const preferredVariant = selectPreferredVariant(entry.fieldName, entry.variants);
+    entry.templateValue = preferredVariant?.templateValue || "";
+    entry.currentValue = preferredVariant?.currentValue || "";
+    entry.category = normalizeEntryCategory(entry.fieldName, preferredVariant?.category || entry.category);
+    entry.variants.sort((left, right) => right.count - left.count || left.templateValue.localeCompare(right.templateValue, "zh-Hant"));
+    return entry;
+  });
+
+  return deduped.sort(compareEditorEntries);
+}
+
+function mergeVariant(variants, entry) {
+  const existing = variants.find(
+    (variant) => variant.templateValue === entry.templateValue && variant.currentValue === entry.currentValue
+  );
+  if (existing) {
+    existing.count += 1;
+    existing.locations.push(entry.location);
+    return;
+  }
+  variants.push({
+    category: entry.category,
+    templateValue: entry.templateValue,
+    currentValue: entry.currentValue,
+    count: 1,
+    locations: [entry.location],
+  });
+}
+
+function selectPreferredVariant(fieldName, variants) {
+  if (!variants.length) {
+    return null;
+  }
+  const preferredMode = preferredValueMode(fieldName);
+  const sorted = [...variants].sort((left, right) => {
+    const leftScore = scoreVariant(left, preferredMode);
+    const rightScore = scoreVariant(right, preferredMode);
+    if (leftScore !== rightScore) {
+      return rightScore - leftScore;
+    }
+    if (left.count !== right.count) {
+      return right.count - left.count;
+    }
+    return left.templateValue.localeCompare(right.templateValue, "zh-Hant");
+  });
+  return sorted[0];
+}
+
+function preferredValueMode(fieldName) {
+  if (["primary_wan_peer_ip", "secondary_wan_peer_ip", "vlan4_ip", "vlan21_ip", "firewall_vlan31_ip", "firewall_vlan32_ip"].includes(fieldName)) {
+    return "plain";
+  }
+  if (fieldName.endsWith("_network") || ["loopback_ip", "primary_wan_ip", "secondary_wan_ip", "core_vlan31_ip", "core_vlan32_ip"].includes(fieldName)) {
+    return "cidr";
+  }
+  return "any";
+}
+
+function scoreVariant(variant, preferredMode) {
+  const hasMask = variant.currentValue.includes("/") || variant.templateValue.includes("/");
+  if (preferredMode === "plain") {
+    return hasMask ? 1 : 3;
+  }
+  if (preferredMode === "cidr") {
+    return hasMask ? 3 : 1;
+  }
+  return hasMask ? 2 : 2;
+}
+
+function normalizeEntryCategory(fieldName, category) {
+  if (/_hostname$/.test(fieldName)) {
+    return "device";
+  }
+  if (/_ip$/.test(fieldName) || /_network$/.test(fieldName)) {
+    return "network";
+  }
+  if (/_name$/.test(fieldName)) {
+    return "site";
+  }
+  return category;
+}
+
+function collectEntriesFromDifferences(differences, collector) {
+  differences.forEach((diff) => {
+    extractReplacementPairs(diff).forEach((pair) => {
+      collector.push({
+        location: diff.location,
+        category: pair.category,
+        fieldName: suggestFieldName(pair, diff),
+        templateValue: pair.templateValue,
+        currentValue: pair.currentValue,
+      });
+    });
+  });
+}
+
+function extractReplacementPairs(diff) {
+  const structured = extractStructuredPairs(diff);
+  const coveredFields = new Set(structured.map((entry) => entry.fieldName));
+  const fallback = extractFallbackPairs(diff, coveredFields);
+  return dedupePairs([...structured, ...fallback]);
+}
+
+function extractStructuredPairs(diff) {
+  const sampleEntries = extractStructuredEntries(diff.sample);
+  const customEntries = extractStructuredEntries(diff.customized);
+  const groupedSample = groupByFieldName(sampleEntries);
+  const groupedCustom = groupByFieldName(customEntries);
+  const fieldNames = [...new Set([...groupedSample.keys(), ...groupedCustom.keys()])];
+  const pairs = [];
+
+  fieldNames.forEach((fieldName) => {
+    const sampleMatches = groupedSample.get(fieldName) || [];
+    const customMatches = groupedCustom.get(fieldName) || [];
+    const length = Math.min(sampleMatches.length, customMatches.length);
+    for (let index = 0; index < length; index += 1) {
+      const sampleEntry = sampleMatches[index];
+      const customEntry = customMatches[index];
+      if (!sampleEntry || !customEntry || sampleEntry.value === customEntry.value) {
+        continue;
+      }
+      const refinedFieldName = refineStructuredFieldName(fieldName, diff, sampleEntry.value, customEntry.value);
+      pairs.push({
+        category: sampleEntry.category,
+        fieldName: refinedFieldName,
+        templateValue: sampleEntry.value,
+        currentValue: customEntry.value,
+      });
+    }
+  });
+
+  return pairs;
+}
+
+function refineStructuredFieldName(fieldName, diff, templateValue, currentValue) {
+  const context = `${diff.sample}\n${diff.customized}`;
+  if (fieldName === "vlan31_ip") {
+    if (/管理介面/.test(context) || /^裝機SOP\|[DE]14$/.test(diff.location) || diff.location === "2|61") {
+      return "firewall_vlan31_ip";
+    }
+    if (diff.location === "2|10") {
+      return "core_vlan31_ip";
+    }
+  }
+  if (fieldName === "vlan32_ip") {
+    if (/管理介面/.test(context) || /^裝機SOP\|[DE]14$/.test(diff.location) || diff.location === "2|64") {
+      return "firewall_vlan32_ip";
+    }
+    if (diff.location === "2|11") {
+      return "core_vlan32_ip";
+    }
+  }
+  return fieldName;
+}
+
+function extractStructuredEntries(text) {
+  const entries = new Map();
+
+  captureStructuredEntry(entries, text, "site", "site_name", [
+    /((?:TSB)?[\u4e00-\u9fffA-Za-z0-9]+分行台新證券[\u4e00-\u9fffA-Za-z0-9]+收付處)/i,
+  ]);
+  captureStructuredEntry(entries, text, "site", "branch_name", [
+    /(?:TSB)?([\u4e00-\u9fffA-Za-z0-9]+分行)/i,
+  ]);
+  captureStructuredEntry(entries, text, "site", "securities_office_name", [
+    /(台新證券[\u4e00-\u9fffA-Za-z0-9]+收付處)/i,
+  ]);
+  captureStructuredEntry(entries, text, "site", "room_name", [new RegExp(`(${REGEX.roomName.source})`, "i")], {
+    normalize: (value) => value.replace(/^接/, ""),
+  });
+
+  captureStructuredEntry(entries, text, "device", "core_hostname", [/(?:交換器|設備名稱)[：:]\s*(R\d+[A-Z]-Core)\b/i]);
+  captureStructuredEntry(entries, text, "device", "firewall_hostname", [/(?:設備名稱|防火牆)[：:\s]+(FW\d+[A-Z])\b/i]);
+
+  captureStructuredEntry(entries, text, "network", "loopback_ip", [new RegExp(`Loopback0(?:-IP)?[：:]\\s*(${IP_VALUE_PATTERN})`, "i")]);
+  captureStructuredEntry(entries, text, "network", "primary_wan_ip", [
+    new RegExp(`(?:GigabitEthernet1\\/0\\/24|Gi1\\/0\\/24)\\s*IP[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+  ]);
+  captureStructuredEntry(entries, text, "network", "secondary_wan_ip", [
+    new RegExp(`(?:GigabitEthernet1\\/0\\/23|Gi1\\/0\\/23)\\s*IP[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+  ]);
+  captureStructuredEntry(entries, text, "network", "primary_wan_peer_ip", [
+    new RegExp(`第一條專線[\\s\\S]{0,140}?區域中心端WAN IP\\s*[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+    new RegExp(`(?:Gi1\\/0\\/24|GigabitEthernet1\\/0\\/24)[\\s\\S]{0,140}?區域中心端WAN IP\\s*[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+  ]);
+  captureStructuredEntry(entries, text, "network", "secondary_wan_peer_ip", [
+    new RegExp(`第二條專線[\\s\\S]{0,140}?區域中心端WAN IP\\s*[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+    new RegExp(`(?:Gi1\\/0\\/23|GigabitEthernet1\\/0\\/23)[\\s\\S]{0,140}?區域中心端WAN IP\\s*[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+  ]);
+
+  [4, 21, 31, 32].forEach((vlanId) => {
+    captureStructuredEntry(entries, text, "network", `vlan${vlanId}_network`, [
+      new RegExp(`Vlan\\s*${vlanId}\\s*網段IP[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+    ]);
+    captureStructuredEntry(entries, text, "network", `vlan${vlanId}_ip`, [
+      new RegExp(`Vlan\\s*${vlanId}(?!\\s*網段IP)(?:\\([^)]*\\))?[：:]\\s*(${IP_VALUE_PATTERN})`, "i"),
+      new RegExp(`(?:Ping|ping)[^\\n]*?Vlan\\s*${vlanId}\\s+(${IP_VALUE_PATTERN})`, "i"),
+    ]);
+  });
+
+  return [...entries.values()];
+}
+
+function captureStructuredEntry(entries, text, category, fieldName, patterns, options = {}) {
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    const rawValue = match?.[1];
+    if (!rawValue) {
+      continue;
+    }
+    const value = options.normalize ? options.normalize(rawValue) : rawValue.replace(/^TSB/, "");
+    const candidate = {
+      category,
+      fieldName,
+      value,
+    };
+    const existing = entries.get(fieldName);
+    if (!existing || shouldReplaceStructuredEntry(existing, candidate)) {
+      entries.set(fieldName, candidate);
+    }
+    return;
+  }
+}
+
+function shouldReplaceStructuredEntry(existing, candidate) {
+  const existingHasMask = existing.value.includes("/");
+  const candidateHasMask = candidate.value.includes("/");
+  if (candidateHasMask !== existingHasMask) {
+    return candidateHasMask;
+  }
+  return candidate.value.length > existing.value.length;
+}
+
+function groupByFieldName(entries) {
+  const grouped = new Map();
+  entries.forEach((entry) => {
+    if (!grouped.has(entry.fieldName)) {
+      grouped.set(entry.fieldName, []);
+    }
+    grouped.get(entry.fieldName).push(entry);
+  });
+  return grouped;
+}
+
+function extractFallbackPairs(diff, coveredFields) {
+  const entries = [];
+  const categories = [
+    ["host", REGEX.host],
+    ["room_name", REGEX.roomName],
+    ["site_text", REGEX.siteText],
+  ];
+
+  categories.forEach(([category, regex]) => {
+    const sampleMatches = matchOrdered(diff.sample, regex, category);
+    const customMatches = matchOrdered(diff.customized, regex, category);
+    const length = Math.min(sampleMatches.length, customMatches.length);
+    for (let index = 0; index < length; index += 1) {
+      const templateValue = sampleMatches[index];
+      const currentValue = customMatches[index];
+      if (!templateValue || !currentValue || templateValue === currentValue) {
+        continue;
+      }
+      const fieldName = suggestFieldName(
+        {
+          category,
+          templateValue,
+          currentValue,
+        },
+        diff
+      );
+      if (coveredFields.has(fieldName)) {
+        continue;
+      }
+      entries.push({
+        category,
+        fieldName,
+        templateValue,
+        currentValue,
+      });
+    }
+  });
+
+  return entries;
+}
+
+function matchOrdered(text, regex, category) {
+  const cloned = new RegExp(regex.source, regex.flags);
+  return [...text.matchAll(cloned)].map((match) => normalizeCandidate(category, match[0]));
+}
+
+function normalizeCandidate(category, value) {
+  if (category === "room_name") {
+    return value.replace(/^接/, "");
+  }
+  if (category === "vlan") {
+    return value.toLowerCase();
+  }
+  return value;
+}
+
+function dedupePairs(entries) {
+  const seen = new Set();
+  return entries.filter((entry) => {
+    const key = `${entry.category}|${entry.templateValue}|${entry.currentValue}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function suggestFieldName(pair, diff) {
+  const context = `${diff.sample}\n${diff.customized}`;
+  if (pair.category === "host") {
+    if (/^-?FW/i.test(pair.templateValue)) return "firewall_hostname";
+    if (/-Core$/i.test(pair.templateValue)) return "core_hostname";
+    return "host_name";
+  }
+  if (pair.category === "room_name") {
+    return "room_name";
+  }
+  if (pair.category === "site_text") {
+    if (/分行/.test(pair.templateValue) && /台新證券/.test(pair.templateValue) && /收付處/.test(pair.templateValue)) return "site_name";
+    if (/分行/.test(pair.templateValue)) return "branch_name";
+    if (/台新證券/.test(pair.templateValue) && /收付處/.test(pair.templateValue)) return "securities_office_name";
+    return /收付處/.test(pair.templateValue) ? "office_name" : "site_text_value";
+  }
+  if (/Loopback0/i.test(context)) return "loopback_ip";
+  return "field_value";
+}
+
+function compareEditorEntries(left, right) {
+  const leftRank = fieldRank(left.fieldName);
+  const rightRank = fieldRank(right.fieldName);
+  if (leftRank !== rightRank) {
+    return leftRank - rightRank;
+  }
+  return left.fieldName.localeCompare(right.fieldName, "zh-Hant");
+}
+
+function fieldRank(fieldName) {
+  const baseName = fieldName.replace(/_\d+$/, "");
+  const index = FIELD_ORDER.indexOf(baseName);
+  return index === -1 ? FIELD_ORDER.length : index;
+}
+
+function handleEditorInput(event) {
+  const index = Number(event.target.dataset.editorIndex);
+  const prop = event.target.dataset.editorProp;
+  if (!Number.isFinite(index) || !prop) {
+    return;
+  }
+  state.editorEntries[index][prop] = event.target.value.trim() || event.target.value;
+  renderEditorPreview();
+  renderDownloads();
+}
+
+function renderEditorPreview() {
+  const payload = buildEditorExportPayload();
+  siteDataPreview.textContent = JSON.stringify(payload.siteData, null, 2);
+  templateMappingPreview.textContent = JSON.stringify(payload.templateMappings, null, 2);
+}
+
+function buildEditorExportPayload() {
+  const siteData = {};
+  const templateMappings = [];
+
+  state.editorEntries.forEach((entry) => {
+    if (!entry.fieldName) {
+      return;
+    }
+    siteData[entry.fieldName] = entry.currentValue;
+    templateMappings.push({
+      field: entry.fieldName,
+      category: entry.category,
+      template: entry.templateValue,
+      current: entry.currentValue,
+      count: entry.count,
+      locations: entry.locations,
+      variants: entry.variants.map((variant) => ({
+        template: variant.templateValue,
+        current: variant.currentValue,
+        count: variant.count,
+        locations: variant.locations,
+      })),
+    });
+  });
+
+  return {
+    generatedAt: state.latestResult?.generatedAt || new Date().toISOString(),
+    inputs: state.latestResult?.inputs || {},
+    fixedRules: FIXED_RULES,
+    siteData,
+    templateMappings,
   };
 }
 
@@ -550,7 +1052,7 @@ function summarizeCandidateValues(differences) {
   };
 }
 
-function buildMarkdownReport(result) {
+function buildMarkdownReport(result, editorEntries = []) {
   const excelDiffs = result.excel.differences;
   const pptDiffs = result.presentation.differences;
 
@@ -572,6 +1074,20 @@ function buildMarkdownReport(result) {
     "## 已確認模板規則",
     "",
     ...result.fixedRules.map((rule) => `- ${rule.title}：${rule.body}`),
+    "",
+    "## 模板編輯欄位",
+    "",
+    "| 欄位名 | 類型 | 模板值 | 目前值 | 出現次數 |",
+    "| --- | --- | --- | --- | --- |",
+    ...editorEntries.map((entry) =>
+      markdownRow([
+        entry.fieldName,
+        entry.category,
+        compact(entry.templateValue, 120),
+        compact(entry.currentValue, 120),
+        String(entry.count),
+      ])
+    ),
     "",
     "## 站點變數候選",
     "",
@@ -709,6 +1225,10 @@ function escapeHtml(value) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function escapeAttribute(value) {
+  return escapeHtml(value).replaceAll("'", "&#39;");
 }
 
 function syncFileNames() {
