@@ -1,4 +1,4 @@
-import JSZip from "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
+const JSZip = window.JSZip;
 
 const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -96,6 +96,11 @@ syncFileNames();
 renderRules();
 
 async function handleAnalyze() {
+  if (!JSZip) {
+    setStatus("JSZip 載入失敗，請重新整理頁面，或改用 GitHub Pages 網址開啟。", "error");
+    return;
+  }
+
   const requiredInputKeys = ["sampleXlsx", "customXlsx", "samplePptx", "customPptx"];
   const missing = requiredInputKeys.find((key) => !fileInputs[key].files?.[0]);
   if (missing) {
