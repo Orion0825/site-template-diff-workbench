@@ -15,7 +15,8 @@ const REGEX = {
   siteText: /(?:TSB)?[\u4e00-\u9fffA-Za-z0-9]+分行台新證券[\u4e00-\u9fffA-Za-z0-9]+收付處|(?:TSB)?[\u4e00-\u9fffA-Za-z0-9]+分行|台新證券[\u4e00-\u9fffA-Za-z0-9]+收付處|[\u4e00-\u9fffA-Za-z0-9]+收付處/g,
 };
 
-const IP_VALUE_PATTERN = String.raw`(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?`;
+const PLAIN_IP_PATTERN = String.raw`(?:\d{1,3}\.){3}\d{1,3}`;
+const IP_VALUE_PATTERN = String.raw`${PLAIN_IP_PATTERN}(?:\/\d{1,2})?`;
 const FIELD_ORDER = [
   "site_name",
   "branch_name",
@@ -54,13 +55,17 @@ const fileInputs = {
   customXlsx: document.getElementById("customXlsx"),
   samplePptx: document.getElementById("samplePptx"),
   customPptx: document.getElementById("customPptx"),
+  buildSpecXlsx: document.getElementById("buildSpecXlsx"),
 };
 
 const state = {
   activeTab: "excel",
   latestResult: null,
   downloadUrls: [],
+  generatedDownloadUrls: [],
   editorEntries: [],
+  sourceFiles: null,
+  buildSpec: null,
 };
 
 const analyzeButton = document.getElementById("analyzeButton");
@@ -77,9 +82,13 @@ const templateMappingPreview = document.getElementById("templateMappingPreview")
 const downloadActions = document.getElementById("downloadActions");
 const downloadMarkdown = document.getElementById("downloadMarkdown");
 const downloadJson = document.getElementById("downloadJson");
+const generateDocsButton = document.getElementById("generateDocsButton");
+const downloadGeneratedXlsx = document.getElementById("downloadGeneratedXlsx");
+const downloadGeneratedPptx = document.getElementById("downloadGeneratedPptx");
 
 Object.values(fileInputs).forEach((input) => input.addEventListener("change", syncFileNames));
 analyzeButton.addEventListener("click", handleAnalyze);
+generateDocsButton.addEventListener("click", handleGenerateDocuments);
 document.getElementById("excelTab").addEventListener("click", () => setActiveTab("excel"));
 document.getElementById("pptTab").addEventListener("click", () => setActiveTab("presentation"));
 
@@ -87,7 +96,8 @@ syncFileNames();
 renderRules();
 
 async function handleAnalyze() {
-  const missing = Object.entries(fileInputs).find(([, input]) => !input.files?.[0]);
+  const requiredInputKeys = ["sampleXlsx", "customXlsx", "samplePptx", "customPptx"];
+  const missing = requiredInputKeys.find((key) => !fileInputs[key].files?.[0]);
   if (missing) {
     setStatus("請先完整上傳四份檔案。", "error");
     return;
@@ -97,12 +107,18 @@ async function handleAnalyze() {
   setStatus("分析中，正在解析 Excel 與 PowerPoint...", "busy");
 
   try {
-    const [sampleXlsx, customXlsx, samplePptx, customPptx] = await Promise.all([
+    const [sampleXlsx, customXlsx, samplePptx, customPptx, buildSpecXlsx] = await Promise.all([
       fileInputs.sampleXlsx.files[0].arrayBuffer(),
       fileInputs.customXlsx.files[0].arrayBuffer(),
       fileInputs.samplePptx.files[0].arrayBuffer(),
       fileInputs.customPptx.files[0].arrayBuffer(),
+      fileInputs.buildSpecXlsx.files?.[0]?.arrayBuffer() || Promise.resolve(null),
     ]);
+
+    state.sourceFiles = {
+      sampleXlsx: { file: fileInputs.sampleXlsx.files[0], buffer: sampleXlsx },
+      samplePptx: { file: fileInputs.samplePptx.files[0], buffer: samplePptx },
+    };
 
     const result = await analyzeSiteTemplates({
       sampleXlsx: { file: fileInputs.sampleXlsx.files[0], buffer: sampleXlsx },
@@ -113,7 +129,18 @@ async function handleAnalyze() {
 
     state.latestResult = result;
     renderResult(result);
-    setStatus("分析完成，可以下載 Markdown 或 JSON 結果。", "success");
+
+    if (buildSpecXlsx) {
+      const specWorkbook = await extractWorkbook(fileInputs.buildSpecXlsx.files[0].name, buildSpecXlsx);
+      state.buildSpec = extractBuildSpecData(specWorkbook);
+      applyBuildSpecToEditor(state.buildSpec);
+      renderEditor();
+      renderDownloads();
+      setStatus(`分析完成，已用建置表預填 ${state.buildSpec.matchCount} 個欄位。`, "success");
+    } else {
+      state.buildSpec = null;
+      setStatus("分析完成，可以下載 Markdown、JSON，或產生套用文件。", "success");
+    }
   } catch (error) {
     console.error(error);
     setStatus(`分析失敗：${error.message}`, "error");
@@ -270,6 +297,7 @@ function renderStructure(result) {
 
 function renderDownloads(result) {
   cleanupDownloads();
+  cleanupGeneratedDownloads();
 
   const markdown = buildMarkdownReport(state.latestResult, state.editorEntries);
   const json = JSON.stringify(buildEditorExportPayload(), null, 2);
@@ -282,6 +310,53 @@ function renderDownloads(result) {
   downloadMarkdown.href = markdownUrl;
   downloadJson.href = jsonUrl;
   downloadActions.classList.remove("hidden");
+  generateDocsButton.disabled = !state.sourceFiles;
+  downloadGeneratedXlsx.classList.add("hidden");
+  downloadGeneratedPptx.classList.add("hidden");
+}
+
+async function handleGenerateDocuments() {
+  if (!state.sourceFiles || !state.editorEntries.length) {
+    setStatus("請先完成分析，再產生套用文件。", "error");
+    return;
+  }
+
+  generateDocsButton.disabled = true;
+  setStatus("正在產生套用後 Excel 與 PowerPoint...", "busy");
+
+  try {
+    cleanupGeneratedDownloads();
+    const replacements = buildReplacementRules(state.editorEntries);
+    const [xlsxBuffer, pptxBuffer] = await Promise.all([
+      applyOfficeReplacements(state.sourceFiles.sampleXlsx.buffer, replacements, "xlsx"),
+      applyOfficeReplacements(state.sourceFiles.samplePptx.buffer, replacements, "pptx"),
+    ]);
+
+    const xlsxUrl = URL.createObjectURL(
+      new Blob([xlsxBuffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      })
+    );
+    const pptxUrl = URL.createObjectURL(
+      new Blob([pptxBuffer], {
+        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      })
+    );
+
+    state.generatedDownloadUrls = [xlsxUrl, pptxUrl];
+    downloadGeneratedXlsx.href = xlsxUrl;
+    downloadGeneratedPptx.href = pptxUrl;
+    downloadGeneratedXlsx.download = generatedFileName(state.sourceFiles.sampleXlsx.file.name, "generated", "xlsx");
+    downloadGeneratedPptx.download = generatedFileName(state.sourceFiles.samplePptx.file.name, "generated", "pptx");
+    downloadGeneratedXlsx.classList.remove("hidden");
+    downloadGeneratedPptx.classList.remove("hidden");
+    setStatus(`已產生套用文件，替換規則 ${replacements.length} 筆。`, "success");
+  } catch (error) {
+    console.error(error);
+    setStatus(`產生文件失敗：${error.message}`, "error");
+  } finally {
+    generateDocsButton.disabled = false;
+  }
 }
 
 function renderDiffTable(differences) {
@@ -537,7 +612,7 @@ function collectEntriesFromDifferences(differences, collector) {
       collector.push({
         location: diff.location,
         category: pair.category,
-        fieldName: suggestFieldName(pair, diff),
+        fieldName: pair.fieldName || suggestFieldName(pair, diff),
         templateValue: pair.templateValue,
         currentValue: pair.currentValue,
       });
@@ -803,6 +878,9 @@ function handleEditorInput(event) {
     return;
   }
   state.editorEntries[index][prop] = event.target.value.trim() || event.target.value;
+  cleanupGeneratedDownloads();
+  downloadGeneratedXlsx.classList.add("hidden");
+  downloadGeneratedPptx.classList.add("hidden");
   renderEditorPreview();
   renderDownloads();
 }
@@ -842,9 +920,401 @@ function buildEditorExportPayload() {
     generatedAt: state.latestResult?.generatedAt || new Date().toISOString(),
     inputs: state.latestResult?.inputs || {},
     fixedRules: FIXED_RULES,
+    buildSpec: state.buildSpec
+      ? {
+          source: state.buildSpec.source,
+          matchCount: state.buildSpec.matchCount,
+          unmatchedFields: state.buildSpec.unmatchedFields,
+        }
+      : null,
     siteData,
     templateMappings,
   };
+}
+
+function extractBuildSpecData(workbook) {
+  const fieldValues = {};
+  const evidence = [];
+
+  workbook.sheets.forEach((sheet) => {
+    const rows = recordsToRows(sheet.cells);
+    let headers = null;
+    let currentProject = "";
+    let currentDevice = "";
+    let wanIndex = 0;
+
+    rows.forEach((row) => {
+      if (isBuildSpecHeaderRow(row)) {
+        headers = new Map(row.cells.map((cell) => [cell.column, cell.value]));
+        return;
+      }
+      if (!headers) {
+        return;
+      }
+
+      const rowData = rowToObject(row, headers);
+      currentProject = rowData["建置項目"] || currentProject;
+      currentDevice = rowData["建置設備 / 型號"] || currentDevice;
+      const setting = rowData["設定項目"];
+      const actual = rowData["實際設備設定內容"];
+      const topology = rowData["架構圖顯示內容"];
+      const peer = rowData["對點設備"];
+      const lineName = rowData["線路"];
+      const centralWan = rowData["中心端 WAN-IP"];
+      const branchWan = rowData["收付處 WAN-IP"];
+
+      if (lineName && /機房/.test(lineName) && !fieldValues.room_name) {
+        setFieldValue(fieldValues, evidence, "room_name", lineName, sheet.name, row.row);
+      }
+
+      if (centralWan || branchWan) {
+        wanIndex += 1;
+        const prefix = wanIndex === 1 ? "primary" : "secondary";
+        if (centralWan) setFieldValue(fieldValues, evidence, `${prefix}_wan_peer_ip`, centralWan, sheet.name, row.row);
+        if (branchWan) setFieldValue(fieldValues, evidence, `${prefix}_wan_ip`, branchWan, sheet.name, row.row);
+      }
+
+      if (!setting) {
+        return;
+      }
+
+      const preferred = topology || actual || peer;
+      if (/核心/.test(currentProject) && /Hostname/i.test(setting)) {
+        setFieldValue(fieldValues, evidence, "core_hostname", preferred, sheet.name, row.row);
+      }
+      if (/防火牆/.test(currentProject) && /Hostname/i.test(setting)) {
+        setFieldValue(fieldValues, evidence, "firewall_hostname", preferred, sheet.name, row.row);
+      }
+      if (/Loopback/i.test(setting)) {
+        setFieldValue(fieldValues, evidence, "loopback_ip", preferred, sheet.name, row.row);
+      }
+      if (/Vlan\s*4/i.test(setting)) {
+        setFieldValue(fieldValues, evidence, "vlan4_ip", preferred, sheet.name, row.row);
+        setNetworkFieldValue(fieldValues, evidence, "vlan4_network", preferred, sheet.name, row.row);
+      }
+      if (/Vlan\s*21/i.test(setting)) {
+        setFieldValue(fieldValues, evidence, "vlan21_ip", preferred, sheet.name, row.row);
+        setNetworkFieldValue(fieldValues, evidence, "vlan21_network", preferred, sheet.name, row.row);
+      }
+      if (/Vlan\s*31/i.test(setting)) {
+        if (/核心/.test(currentProject)) {
+          setFieldValue(fieldValues, evidence, "core_vlan31_ip", preferred, sheet.name, row.row);
+          if (peer) setFieldValue(fieldValues, evidence, "firewall_vlan31_ip", peer, sheet.name, row.row);
+        } else if (/防火牆/.test(currentProject)) {
+          setFieldValue(fieldValues, evidence, "firewall_vlan31_ip", preferred, sheet.name, row.row);
+        }
+      }
+      if (/Vlan\s*32/i.test(setting)) {
+        if (/核心/.test(currentProject)) {
+          setFieldValue(fieldValues, evidence, "core_vlan32_ip", preferred, sheet.name, row.row);
+          if (peer) setFieldValue(fieldValues, evidence, "firewall_vlan32_ip", peer, sheet.name, row.row);
+        } else if (/防火牆/.test(currentProject)) {
+          setFieldValue(fieldValues, evidence, "firewall_vlan32_ip", preferred, sheet.name, row.row);
+        }
+      }
+    });
+  });
+
+  return {
+    source: workbook.path,
+    fieldValues,
+    evidence,
+    matchCount: Object.keys(fieldValues).length,
+    unmatchedFields: [],
+  };
+}
+
+function isBuildSpecHeaderRow(row) {
+  const joined = row.values.join(" ");
+  return (/設定項目/.test(joined) && /實際設備設定內容/.test(joined)) || (/線路/.test(joined) && /中心端.*WAN-IP/i.test(joined));
+}
+
+function applyBuildSpecToEditor(buildSpec) {
+  const unmatchedFields = [];
+  state.editorEntries.forEach((entry) => {
+    const value = buildSpec.fieldValues[entry.fieldName];
+    if (!value) {
+      unmatchedFields.push(entry.fieldName);
+      return;
+    }
+    entry.currentValue = normalizeFieldValue(entry.fieldName, value);
+    entry.variants = entry.variants.map((variant) => ({
+      ...variant,
+      currentValue: formatCurrentForTemplate(entry.currentValue, variant.templateValue),
+    }));
+  });
+  buildSpec.unmatchedFields = unmatchedFields;
+}
+
+function recordsToRows(records) {
+  const rowMap = new Map();
+  records.forEach((record) => {
+    const parsed = parseCellRef(record.cell);
+    if (!parsed) {
+      return;
+    }
+    if (!rowMap.has(parsed.row)) {
+      rowMap.set(parsed.row, []);
+    }
+    rowMap.get(parsed.row).push({
+      column: parsed.column,
+      columnNumber: parsed.columnNumber,
+      value: normalizeSpecText(record.value),
+    });
+  });
+
+  return [...rowMap.entries()]
+    .map(([row, cells]) => ({
+      row,
+      cells: cells.sort((left, right) => left.columnNumber - right.columnNumber),
+      values: cells.map((cell) => cell.value).filter(Boolean),
+    }))
+    .sort((left, right) => left.row - right.row);
+}
+
+function rowToObject(row, headers) {
+  const aliases = {
+    "建置設備 / 型號": [/建置設備/, /型號/],
+    "建置項目": [/建置項目/],
+    "設定項目": [/設定項目/],
+    "實際設備設定內容": [/實際設備設定內容/],
+    "架構圖顯示內容": [/架構圖顯示內容/],
+    "對點設備": [/對點設備/],
+    "線路": [/線路/],
+    "中心端 WAN-IP": [/中心端.*WAN-IP/i],
+    "收付處 WAN-IP": [/收付處.*WAN-IP/i],
+  };
+  const output = {};
+
+  row.cells.forEach((cell) => {
+    const header = headers.get(cell.column) || "";
+    Object.entries(aliases).forEach(([name, patterns]) => {
+      if (!output[name] && patterns.some((pattern) => pattern.test(header))) {
+        output[name] = cell.value;
+      }
+    });
+  });
+
+  return output;
+}
+
+function setFieldValue(fieldValues, evidence, fieldName, value, sheetName, row) {
+  const normalized = normalizeFieldValue(fieldName, value);
+  if (!normalized) {
+    return;
+  }
+  fieldValues[fieldName] = normalized;
+  evidence.push({ field: fieldName, value: normalized, location: `${sheetName}|row ${row}` });
+}
+
+function setNetworkFieldValue(fieldValues, evidence, fieldName, value, sheetName, row) {
+  const network = hostIpToNetwork(normalizeIpValue(value));
+  if (!network) {
+    return;
+  }
+  fieldValues[fieldName] = network;
+  evidence.push({ field: fieldName, value: network, location: `${sheetName}|row ${row}` });
+}
+
+async function applyOfficeReplacements(buffer, replacements, fileType) {
+  const zip = await JSZip.loadAsync(buffer.slice(0));
+  const filePattern =
+    fileType === "pptx"
+      ? /^ppt\/slides\/slide\d+\.xml$/
+      : /^xl\/(sharedStrings\.xml|worksheets\/sheet\d+\.xml)$/;
+  const targets = Object.keys(zip.files).filter((path) => filePattern.test(path));
+
+  await Promise.all(
+    targets.map(async (path) => {
+      const file = zip.file(path);
+      if (!file) return;
+      const original = await file.async("text");
+      const updated = replaceXmlText(original, replacements);
+      if (updated !== original) {
+        zip.file(path, updated);
+      }
+    })
+  );
+
+  return zip.generateAsync({
+    type: "arraybuffer",
+    compression: "DEFLATE",
+    compressionOptions: { level: 6 },
+  });
+}
+
+function buildReplacementRules(editorEntries) {
+  const rules = new Map();
+  editorEntries.forEach((entry) => {
+    addReplacementRule(rules, entry.templateValue, formatCurrentForTemplate(entry.currentValue, entry.templateValue));
+    entry.variants.forEach((variant) => {
+      const current = formatCurrentForTemplate(entry.currentValue, variant.templateValue);
+      addReplacementRule(rules, variant.templateValue, current);
+      addDerivedIpReplacementRules(rules, variant.templateValue, current);
+    });
+    addDerivedIpReplacementRules(rules, entry.templateValue, entry.currentValue);
+  });
+
+  return [...rules.values()].sort((left, right) => right.template.length - left.template.length);
+}
+
+function addReplacementRule(rules, template, current) {
+  if (!template || !current || template === current) {
+    return;
+  }
+  rules.set(template, { template, current });
+}
+
+function addDerivedIpReplacementRules(rules, template, current) {
+  const templateParts = splitIpSuffix(template);
+  const currentParts = splitIpSuffix(current);
+  if (!templateParts.ip || !currentParts.ip) {
+    return;
+  }
+  addReplacementRule(rules, templateParts.ip, currentParts.ip);
+
+  if (templateParts.cidr && currentParts.ip) {
+    const netmask = cidrToNetmask(templateParts.cidr);
+    if (netmask) {
+      addReplacementRule(rules, `${templateParts.ip}/${netmask}`, `${currentParts.ip}/${netmask}`);
+      addReplacementRule(rules, `${templateParts.ip} ${netmask}`, `${currentParts.ip} ${netmask}`);
+    }
+  }
+}
+
+function replaceXmlText(xml, replacements) {
+  return replacements.reduce((output, replacement) => {
+    const template = escapeXmlText(replacement.template);
+    const current = escapeXmlText(replacement.current);
+    return output.split(template).join(current);
+  }, xml);
+}
+
+function normalizeFieldValue(fieldName, value) {
+  const text = normalizeSpecText(value);
+  const ipValue = normalizeIpValue(text);
+  if (!ipValue) {
+    return text;
+  }
+
+  const mode = preferredValueMode(fieldName);
+  if (mode === "plain") {
+    return splitIpSuffix(ipValue).ip;
+  }
+  return ipValue;
+}
+
+function normalizeSpecText(value) {
+  return stringify(value).replace(/\s+/g, " ").replace(/\s+([/)])/g, "$1").replace(/([/(])\s+/g, "$1");
+}
+
+function normalizeIpValue(value) {
+  const compactValue = normalizeSpecText(value);
+  const match = compactValue.match(new RegExp(`(${PLAIN_IP_PATTERN})(?:\\/(\\d{1,3}(?:\\.\\d{1,3}){3}|\\d{1,2}))?`));
+  if (!match) {
+    return "";
+  }
+  const base = match[1];
+  if (!match[2]) {
+    return base;
+  }
+  const suffix = netmaskToCidr(match[2]) || match[2];
+  return `${base}/${suffix}`;
+}
+
+function formatCurrentForTemplate(currentValue, templateValue) {
+  const currentParts = splitIpSuffix(currentValue);
+  const templateParts = splitIpSuffix(templateValue);
+  if (!currentParts.ip || !templateParts.ip) {
+    return currentValue;
+  }
+  if (!templateParts.suffix) {
+    return currentParts.ip;
+  }
+  if (/^\d{1,2}$/.test(templateParts.suffix)) {
+    return `${currentParts.ip}/${currentParts.cidr || templateParts.suffix}`;
+  }
+  return `${currentParts.ip}/${templateParts.suffix}`;
+}
+
+function splitIpSuffix(value) {
+  const match = normalizeSpecText(value).match(/^((?:\d{1,3}\.){3}\d{1,3})(?:\/(\d{1,3}(?:\.\d{1,3}){3}|\d{1,2}))?/);
+  if (!match) {
+    return { ip: "", suffix: "", cidr: "" };
+  }
+  const suffix = match[2] || "";
+  return {
+    ip: match[1],
+    suffix,
+    cidr: netmaskToCidr(suffix) || (/^\d{1,2}$/.test(suffix) ? suffix : ""),
+  };
+}
+
+function netmaskToCidr(value) {
+  if (!value || /^\d{1,2}$/.test(value)) {
+    return value || "";
+  }
+  const octets = value.split(".").map(Number);
+  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
+    return "";
+  }
+  const binary = octets.map((octet) => octet.toString(2).padStart(8, "0")).join("");
+  if (!/^1*0*$/.test(binary)) {
+    return "";
+  }
+  return String(binary.indexOf("0") === -1 ? 32 : binary.indexOf("0"));
+}
+
+function cidrToNetmask(value) {
+  const cidr = Number(value);
+  if (!Number.isInteger(cidr) || cidr < 0 || cidr > 32) {
+    return "";
+  }
+  const bits = "1".repeat(cidr).padEnd(32, "0");
+  return bits.match(/.{8}/g).map((chunk) => parseInt(chunk, 2)).join(".");
+}
+
+function hostIpToNetwork(value) {
+  const parts = splitIpSuffix(value);
+  if (!parts.ip || !parts.cidr) {
+    return "";
+  }
+  const cidr = Number(parts.cidr);
+  const ipNumber = ipToNumber(parts.ip);
+  if (!Number.isInteger(cidr) || cidr < 0 || cidr > 32 || ipNumber === null) {
+    return "";
+  }
+  const mask = cidr === 0 ? 0 : (0xffffffff << (32 - cidr)) >>> 0;
+  return `${numberToIp((ipNumber & mask) >>> 0)}/${cidr}`;
+}
+
+function ipToNumber(ip) {
+  const octets = ip.split(".").map(Number);
+  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
+    return null;
+  }
+  return octets.reduce((total, octet) => ((total << 8) + octet) >>> 0, 0);
+}
+
+function numberToIp(value) {
+  return [24, 16, 8, 0].map((shift) => (value >>> shift) & 255).join(".");
+}
+
+function parseCellRef(cell) {
+  const match = /^([A-Z]+)(\d+)$/.exec(cell);
+  if (!match) {
+    return null;
+  }
+  return {
+    column: match[1],
+    columnNumber: columnNumber(match[1]),
+    row: Number(match[2]),
+  };
+}
+
+function generatedFileName(fileName, suffix, extension) {
+  const base = fileName.replace(new RegExp(`\\.${extension}$`, "i"), "");
+  return `${base}_${suffix}.${extension}`;
 }
 
 async function extractWorkbook(fileName, buffer) {
@@ -1227,6 +1697,13 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+function escapeXmlText(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
 function escapeAttribute(value) {
   return escapeHtml(value).replaceAll("'", "&#39;");
 }
@@ -1254,6 +1731,11 @@ function setActiveTab(tabName) {
 function cleanupDownloads() {
   state.downloadUrls.forEach((url) => URL.revokeObjectURL(url));
   state.downloadUrls = [];
+}
+
+function cleanupGeneratedDownloads() {
+  state.generatedDownloadUrls.forEach((url) => URL.revokeObjectURL(url));
+  state.generatedDownloadUrls = [];
 }
 
 function getDimensionMax(_sheetPath, worksheetDoc, axis) {

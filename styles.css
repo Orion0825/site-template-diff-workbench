@@ -185,6 +185,7 @@ button {
 }
 
 .primary-button,
+.ghost-button,
 .tab,
 .ghost-link {
   min-height: 40px;
@@ -211,6 +212,26 @@ button {
   cursor: not-allowed;
 }
 
+.ghost-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+  padding: 0 14px;
+  transition: background-color 180ms ease-out, border-color 180ms ease-out, color 180ms ease-out;
+}
+
+.ghost-button:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.ghost-button:disabled {
+  color: var(--ink-soft);
+  background: var(--surface-strong);
+  cursor: not-allowed;
+}
+
 .upload-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -220,6 +241,10 @@ button {
 .file-field {
   display: grid;
   gap: 8px;
+}
+
+.file-field-wide {
+  grid-column: 1 / -1;
 }
 
 .field-label {
@@ -285,6 +310,7 @@ button {
 }
 
 .ghost-link,
+.ghost-button,
 .tab {
   display: inline-flex;
   align-items: center;
@@ -298,6 +324,7 @@ button {
 }
 
 .ghost-link:hover,
+.ghost-button:hover,
 .tab:hover {
   border-color: var(--line-strong);
   background: var(--surface-muted);

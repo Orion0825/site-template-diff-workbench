@@ -24,7 +24,7 @@
           <div class="intro-copy">
             <h2>把 sample 與已修改檔整理成可重複套用的模板欄位</h2>
             <p>
-              上傳一組 Excel SOP 與 PowerPoint 架構圖，瀏覽器會直接解析檔案內容，整理出站點變數、差異位置與模板欄位候選，不需要把檔案送到伺服器。
+              上傳一組 Excel SOP 與 PowerPoint 架構圖，瀏覽器會直接解析檔案內容，整理出站點變數、差異位置與模板欄位候選；也可以匯入對方提供的建置表，直接產生套用後文件。
             </p>
           </div>
           <div class="rule-stack">
@@ -72,6 +72,12 @@
               <input id="customPptx" type="file" accept=".pptx">
               <span class="file-name" data-file-name-for="customPptx">尚未選擇檔案</span>
             </label>
+
+            <label class="file-field file-field-wide">
+              <span class="field-label">對方建置資料表（選填）</span>
+              <input id="buildSpecXlsx" type="file" accept=".xlsx,.xls">
+              <span class="file-name" data-file-name-for="buildSpecXlsx">尚未選擇檔案</span>
+            </label>
           </div>
 
           <div class="hint-row">
@@ -79,6 +85,9 @@
             <div id="downloadActions" class="download-actions hidden">
               <a id="downloadMarkdown" class="ghost-link" download="site-template-diff.md">下載 Markdown</a>
               <a id="downloadJson" class="ghost-link" download="site-template-diff.json">下載 JSON</a>
+              <button id="generateDocsButton" class="ghost-button" type="button">產生套用文件</button>
+              <a id="downloadGeneratedXlsx" class="ghost-link hidden" download="generated-sop.xlsx">下載 Excel</a>
+              <a id="downloadGeneratedPptx" class="ghost-link hidden" download="generated-topology.pptx">下載 PPT</a>
             </div>
           </div>
         </section>
@@ -93,7 +102,7 @@
             </div>
             <div class="editor-intro">
               <p>
-                這裡把「新竹模板」與「桃園成品」的差異整理成可編輯欄位。你可以直接修改欄位名稱與桃園值，讓這組差異變成未來可重複套用的模板資料。
+                這裡把「新竹模板」與「桃園成品」的差異整理成可編輯欄位。匯入建置表時，工具會先用表格內容更新目前值；你仍然可以手動微調，再產生新的 Excel 與 PowerPoint。
               </p>
             </div>
             <div class="editor-layout">

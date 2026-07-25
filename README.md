@@ -6,9 +6,11 @@ Client-side web app for comparing SOP workbooks and topology decks, then extract
 
 - Upload one sample Excel SOP and one customized Excel SOP
 - Upload one sample PowerPoint topology deck and one customized PowerPoint deck
+- Optionally upload the other party's build-spec workbook
 - Compare visible workbook cells and slide text directly in the browser
-- Summarize candidate template variables such as hostnames, WAN IPs, VLAN labels, and room names
-- Export the analysis as Markdown or JSON
+- Turn the differences into editable template fields
+- Prefill those fields from build-spec rows such as Hostname, Loopback, VLAN IPs, and WAN IPs
+- Export Markdown / JSON, or download generated Excel and PowerPoint files with replacements applied
 
 ## Why this version is static
 
@@ -32,3 +34,5 @@ This folder is intended to be used as a standalone GitHub repository root, or as
 
 - VLAN sections are treated as label-only template fields.
 - Room names are expected to come from explicit site data, such as `room_name`.
+- Generated Office files preserve the original workbook/deck structure and replace matching text values in-place.
+- Build-spec import currently targets Excel-style tables with columns such as `設定項目`, `實際設備設定內容`, `架構圖顯示內容`, `對點設備`, `中心端 WAN-IP`, and `收付處 WAN-IP`.
