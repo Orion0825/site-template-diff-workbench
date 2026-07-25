@@ -11,9 +11,12 @@
   --accent: oklch(0.618 0.149 244);
   --accent-ink: oklch(0.345 0.081 246);
   --accent-soft: oklch(0.955 0.022 244);
+  --accent-wash: oklch(0.982 0.011 244);
+  --focus: oklch(0.72 0.135 244);
   --success: oklch(0.64 0.12 160);
+  --warning: oklch(0.68 0.13 78);
   --danger: oklch(0.59 0.18 25);
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   --radius: 12px;
 }
 
@@ -30,7 +33,10 @@
     --accent: oklch(0.74 0.104 242);
     --accent-ink: oklch(0.86 0.05 245);
     --accent-soft: oklch(0.28 0.028 244);
+    --accent-wash: oklch(0.23 0.022 244);
+    --focus: oklch(0.78 0.12 244);
     --success: oklch(0.73 0.12 160);
+    --warning: oklch(0.76 0.12 78);
     --danger: oklch(0.67 0.18 25);
     --shadow: none;
   }
@@ -46,10 +52,20 @@ html {
 
 body {
   margin: 0;
-  font-family: Inter, "SF Pro Display", "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", sans-serif;
   background: var(--bg);
   color: var(--ink);
   min-width: 320px;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 220px;
+  background: linear-gradient(180deg, var(--accent-wash), transparent);
+  pointer-events: none;
+  z-index: -1;
 }
 
 button,
@@ -63,9 +79,9 @@ button {
 }
 
 .shell {
-  width: min(1480px, calc(100% - 32px));
+  width: min(1440px, calc(100% - 32px));
   margin: 0 auto;
-  padding: 20px 0 48px;
+  padding: 18px 0 48px;
 }
 
 .topbar {
@@ -73,7 +89,7 @@ button {
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 0 22px;
+  padding: 14px 0 18px;
 }
 
 .eyebrow,
@@ -82,6 +98,7 @@ button {
   color: var(--ink-soft);
   font-size: 0.8125rem;
   font-weight: 500;
+  letter-spacing: 0;
 }
 
 .topbar h1,
@@ -93,9 +110,9 @@ button {
 }
 
 .topbar h1 {
-  font-size: 2rem;
+  font-size: 1.875rem;
   font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: 0;
 }
 
 .topbar-meta {
@@ -127,49 +144,72 @@ button {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 20px;
+  padding: 18px;
 }
 
 .intro-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(360px, 0.8fr);
+  grid-template-columns: minmax(320px, 0.95fr) minmax(520px, 1.05fr);
   gap: 24px;
-  align-items: start;
+  align-items: center;
+  background: linear-gradient(180deg, var(--surface), var(--accent-wash));
 }
 
 .intro-copy h2 {
-  font-size: 1.5rem;
+  font-size: 1.375rem;
   font-weight: 600;
   line-height: 1.2;
-  max-width: 16ch;
+  max-width: 24ch;
 }
 
 .intro-copy p {
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   color: var(--ink-soft);
-  max-width: 62ch;
+  max-width: 58ch;
   text-wrap: pretty;
 }
 
-.rule-stack {
+.workflow-strip {
   display: grid;
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.rule-block {
-  background: var(--surface-muted);
+.workflow-step {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 4px 10px;
+  align-items: center;
+  min-height: 76px;
+  padding: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 16px;
+  background: color-mix(in oklch, var(--surface) 76%, var(--accent-wash));
 }
 
-.rule-block p {
-  margin: 8px 0 0;
+.workflow-step span {
+  grid-row: span 2;
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.workflow-step strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.workflow-step small {
   color: var(--ink-soft);
-}
-
-.rule-block code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
 
 .panel-head {
@@ -177,7 +217,7 @@ button {
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .panel-head-tabs {
@@ -196,7 +236,8 @@ button {
   border: 1px solid var(--accent);
   background: var(--accent);
   color: white;
-  padding: 0 16px;
+  padding: 0 18px;
+  font-weight: 600;
   transition: background-color 180ms ease-out, border-color 180ms ease-out;
 }
 
@@ -232,15 +273,73 @@ button {
   cursor: not-allowed;
 }
 
+.primary-button:focus-visible,
+.ghost-button:focus-visible,
+.ghost-link:focus-visible,
+.tab:focus-visible,
+.file-field input[type="file"]:focus-visible,
+.table-input:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--focus) 42%, transparent);
+  outline-offset: 2px;
+}
+
+.upload-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.45fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.upload-group {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.upload-group header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.upload-group h3 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.upload-group header span {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.upload-group-accent {
+  background: var(--accent-wash);
+}
+
 .upload-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 10px;
 }
 
 .file-field {
   display: grid;
   gap: 8px;
+}
+
+.file-field:focus-within .field-label {
+  color: var(--accent-ink);
 }
 
 .file-field-wide {
@@ -255,12 +354,17 @@ button {
 .file-field input[type="file"] {
   display: block;
   inline-size: 100%;
-  min-height: 48px;
-  padding: 10px 12px;
+  min-height: 46px;
+  padding: 9px 10px;
   border-radius: 10px;
-  border: 1px dashed var(--line-strong);
-  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  background: var(--surface);
   color: var(--ink);
+}
+
+.file-field input[type="file"]:hover {
+  border-color: var(--line-strong);
+  background: color-mix(in oklch, var(--surface) 74%, var(--accent-wash));
 }
 
 .file-field input[type="file"]::file-selector-button {
@@ -270,6 +374,12 @@ button {
   color: var(--ink);
   border-radius: 8px;
   padding: 8px 12px;
+  cursor: pointer;
+  transition: background-color 180ms ease-out, border-color 180ms ease-out;
+}
+
+.file-field input[type="file"]::file-selector-button:hover {
+  background: var(--surface-muted);
 }
 
 .file-name {
@@ -278,17 +388,25 @@ button {
   word-break: break-word;
 }
 
-.hint-row {
+.action-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 16px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
 }
 
 .status-text {
   margin: 0;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
   color: var(--ink-soft);
+  font-size: 0.9375rem;
 }
 
 .status-text.busy {
@@ -307,6 +425,7 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  justify-content: flex-end;
 }
 
 .ghost-link,
@@ -352,15 +471,22 @@ button {
   max-width: 80ch;
 }
 
+.callout-line {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--accent-wash);
+}
+
 .editor-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.8fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.7fr);
   gap: 16px;
   align-items: start;
 }
 
 .editor-table-wrap {
-  overflow: hidden;
+  overflow: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -374,17 +500,26 @@ button {
 
 .editor-table th,
 .editor-table td {
-  padding: 12px 10px;
+  padding: 11px 10px;
   border-top: 1px solid var(--line);
   vertical-align: top;
   text-align: left;
 }
 
 .editor-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   border-top: none;
   color: var(--ink-soft);
   font-weight: 500;
   background: var(--surface-muted);
+}
+
+.editor-table tbody tr:hover,
+.diff-table tbody tr:hover,
+.structure-table tbody tr:hover {
+  background: var(--accent-wash);
 }
 
 .editor-table td code {
@@ -400,7 +535,7 @@ button {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface-muted);
+  background: var(--surface);
   color: var(--ink);
 }
 
@@ -460,6 +595,8 @@ button {
   white-space: pre-wrap;
   word-break: break-word;
   min-height: 180px;
+  max-height: 360px;
+  overflow: auto;
 }
 
 .metric-grid {
@@ -469,7 +606,7 @@ button {
 }
 
 .metric-cell {
-  padding: 16px;
+  padding: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface-muted);
@@ -482,10 +619,10 @@ button {
 
 .metric-cell strong {
   display: block;
-  margin-top: 10px;
-  font-size: 2rem;
+  margin-top: 8px;
+  font-size: 1.75rem;
   font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: 0;
 }
 
 .candidate-columns {
@@ -612,14 +749,14 @@ button {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .panel,
+  .upload-group,
   .metric-cell,
   .candidate-panel,
   .structure-card {
     transition: transform 180ms ease-out, background-color 180ms ease-out, border-color 180ms ease-out;
   }
 
-  .panel:hover,
+  .upload-group:hover,
   .metric-cell:hover,
   .candidate-panel:hover,
   .structure-card:hover {
@@ -635,7 +772,7 @@ button {
 
 @media (max-width: 1120px) {
   .intro-panel,
-  .upload-grid,
+  .upload-sections,
   .metric-grid,
   .candidate-columns,
   .structure-summary,
@@ -656,7 +793,7 @@ button {
 
   .topbar,
   .panel-head,
-  .hint-row {
+  .action-bar {
     flex-direction: column;
     align-items: stretch;
   }
@@ -667,5 +804,21 @@ button {
 
   .panel {
     padding: 16px;
+  }
+
+  .workflow-strip,
+  .upload-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .download-actions {
+    justify-content: stretch;
+  }
+
+  .ghost-link,
+  .ghost-button,
+  .primary-button,
+  .tab {
+    width: 100%;
   }
 }

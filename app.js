@@ -156,6 +156,9 @@ async function handleAnalyze() {
 
 function renderRules() {
   const introRules = document.querySelector(".rule-stack");
+  if (!introRules) {
+    return;
+  }
   introRules.innerHTML = "";
   FIXED_RULES.forEach((rule) => {
     const article = document.createElement("article");
